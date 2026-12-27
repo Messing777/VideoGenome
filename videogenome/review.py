@@ -68,10 +68,14 @@ def review_html(receipt: dict, page: Path) -> str:
     gates = receipt.get("quality_gates", [])
     failed = [g for g in gates if g["status"] == "failed"]
     waiting = [g for g in gates if g["mode"] == "human" and g["status"] == "not_evaluated"]
+    missing = [g["id"] for g in gates if g["mode"] == "automated" and g.get("check")
+               and g["status"] == "not_evaluated"]
     if failed:
         banner = ("bad", f"Automated gate failed: {', '.join(g['id'] for g in failed)}. Not ready to publish.")
     elif receipt.get("contains_placeholder_media"):
         banner = ("bad", "Contains placeholder media: an animatic for timing review, not for publication.")
+    elif missing:
+        banner = ("wait", f"Technical checks incomplete. Missing measurements for: {', '.join(missing)}.")
     elif waiting:
         banner = ("wait", f"Technical checks passed. {len(waiting)} human review gate(s) still need an "
                           "authorized decision.")
