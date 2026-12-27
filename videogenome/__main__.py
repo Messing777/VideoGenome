@@ -610,7 +610,8 @@ def main(argv: list[str] | None = None) -> int:
                               seconds=args.seconds)
             print(f"Wrote {info['output']} ({info['bytes'] / 1e6:.2f} MB, {info['seconds']}s at {info['fps']} fps)")
             if info["truncated"]:
-                print("WARNING:  the video is longer than 30s; the GIF holds the first 30s only")
+                end = args.start + info["seconds"]
+                print(f"WARNING:  GIF truncated to the segment from {args.start:g}s to {end:g}s")
             return 0
         if args.command == "pipelines":
             for entry in discover_pipelines(args.pipelines):
