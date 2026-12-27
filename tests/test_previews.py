@@ -1,6 +1,7 @@
 """Bundled moving previews, the Studio route that serves them, and GIF export."""
 from __future__ import annotations
 
+import io
 import json
 import re
 import shutil
@@ -10,17 +11,42 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from contextlib import redirect_stdout
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 from tests.test_cockpits import service
 from videogenome import previews
+from videogenome.__main__ import main
 from videogenome.compiler import ProductionError
 from videogenome.gif import export_gif
 from videogenome.studio import STATIC, Studio
 
 HAS_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 SIZE_BUDGET = 25 * 1024 * 1024
+
+
+class GifWarningTests(unittest.TestCase):
+    def test_warning_uses_exported_time_range(self) -> None:
+        for start, seconds, truncated, expected in (
+            (0, 30, True, "0s to 30s"),
+            (10, 30, True, "10s to 40s"),
+            (1.25, 12.5, True, "1.25s to 13.75s"),
+            (10, 5, False, None),
+        ):
+            with self.subTest(start=start, seconds=seconds):
+                info = {"output": "clip.gif", "bytes": 128, "seconds": seconds,
+                        "fps": 12, "truncated": truncated}
+                stdout = io.StringIO()
+                with patch("videogenome.gif.export_gif", return_value=info), redirect_stdout(stdout):
+                    self.assertEqual(main(["gif", "input.mp4", "--start", str(start), "-o", "clip.gif"]), 0)
+                warnings = [line for line in stdout.getvalue().splitlines() if line.startswith("WARNING")]
+                if expected is None:
+                    self.assertEqual(warnings, [])
+                else:
+                    self.assertEqual(len(warnings), 1)
+                    self.assertIn(expected, warnings[0])
 
 
 def featured(name: str) -> list[str]:
