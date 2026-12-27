@@ -21,6 +21,7 @@ from videogenome.fill import Filler, check_values, parse_reply, response_schema,
 from videogenome.plugins import PluginError, Writer, Written
 from videogenome.produce import CopyTooLong, produce
 from videogenome.profile import Profile
+from videogenome.qa import evaluate_gates
 from videogenome.review import review_html
 from videogenome.writers import CommandWriter, OpenAIChatWriter, transcript
 
@@ -374,6 +375,46 @@ class CreateTests(unittest.TestCase):
 
 
 class ReviewPageTests(unittest.TestCase):
+    def test_missing_measurement_keeps_review_pending(self) -> None:
+        metric = {"id": "peak", "mode": "automated", "description": "Peak level",
+                  "status": "not_evaluated", "check": {"metric": "true_peak_dbtp", "max": -1}}
+        human = {"id": "claims", "mode": "human", "status": "not_evaluated", "description": "Claims"}
+        path = Path("/x/out.review.html")
+        for gates in ([metric], [metric, human]):
+            with self.subTest(human_gate=human in gates):
+                receipt = {"quality_gates": evaluate_gates(gates, {"metrics": {}})}
+                original = json.dumps(receipt, sort_keys=True)
+                page = review_html(receipt, path)
+                self.assertIn('class="banner wait"', page)
+                self.assertIn("Missing measurements for: peak", page)
+                self.assertNotIn("Technical checks passed", page)
+                if human in gates:
+                    self.assertIn("Waiting for a human decision", page)
+                self.assertEqual(json.dumps(receipt, sort_keys=True), original)
+
+        # An analyzer can explicitly declare a check inapplicable. That is
+        # different from receiving no measurement for a configured check.
+        for report in ({"not_applicable": {"true_peak_dbtp": "silent video"}},
+                       {"metrics": {"true_peak_dbtp": -2}}):
+            with self.subTest(report=report):
+                receipt = {"quality_gates": evaluate_gates([metric], report)}
+                self.assertIn('class="banner good"', review_html(receipt, path))
+        receipt = {"quality_gates": [{**metric, "check": None}]}
+        self.assertIn('class="banner good"', review_html(receipt, path))
+
+    def test_missing_measurement_does_not_override_unsafe_media(self) -> None:
+        metric = {"id": "peak", "mode": "automated", "description": "Peak level",
+                  "status": "not_evaluated", "check": {"metric": "true_peak_dbtp", "max": -1}}
+        path = Path("/x/out.review.html")
+        receipt = {"quality_gates": [metric], "contains_placeholder_media": True}
+        page = review_html(receipt, path)
+        self.assertIn('class="banner bad"', page)
+        self.assertIn("Contains placeholder media", page)
+        receipt["quality_gates"].append({**metric, "id": "loud", "status": "failed"})
+        page = review_html(receipt, path)
+        self.assertIn('class="banner bad"', page)
+        self.assertIn("Automated gate failed: loud", page)
+
     def test_page_escapes_job_text_and_lists_pending_gates(self) -> None:
         receipt = {
             "job_id": "j<script>", "template_id": "t", "template_version": "1", "output_path": "/x/out.mp4",
