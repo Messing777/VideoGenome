@@ -216,6 +216,25 @@ class StudioBrowserTests(unittest.TestCase):
         expect(self.page.locator("#btn-film-choice")).to_have_count(0)
         expect(compare).to_have_attribute("aria-expanded", "false")
 
+    def test_style_gallery_filters_promo_and_journey_and_resets(self) -> None:
+        from playwright.sync_api import expect
+        self.page.locator('.tab[data-view="styles"]').click()
+        narrative = self.page.locator("#style-narrative")
+        promo = self.page.locator('#styles [data-style="product-macro"]')
+        journey = self.page.locator('#styles [data-style="animated-route-map"]')
+
+        narrative.select_option(label="Promo")
+        expect(promo).to_be_visible()
+        expect(journey).to_have_count(0)
+
+        narrative.select_option(label="Journey")
+        expect(journey).to_be_visible()
+        expect(promo).to_have_count(0)
+
+        narrative.select_option(label="Any narrative")
+        expect(promo).to_be_visible()
+        expect(journey).to_be_visible()
+
     def test_two_looks_can_be_compared_side_by_side(self) -> None:
         from playwright.sync_api import expect
         self.page.locator('.tab[data-view="styles"]').click()
