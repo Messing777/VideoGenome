@@ -1300,12 +1300,15 @@ function requiredComplete() {
         (!Array.isArray(values[name]) || values[name].length)),
   );
 }
-function showIssues(result, focus = false) {
+function clearCopyIssues() {
   document.querySelectorAll("#slots .field").forEach((f) => {
     f.classList.remove("bad");
     f.querySelector(".issue").textContent = "";
     f.querySelector("input,textarea,select").removeAttribute("aria-invalid");
   });
+}
+function showIssues(result, focus = false) {
+  clearCopyIssues();
   for (const issue of result.issues || [])
     for (const slot of issue.slots || []) {
       const field = document.getElementById(`slot-${slot}`)?.closest(".field");
@@ -1350,9 +1353,15 @@ function renderFormatPicker(formats) {
           type: "checkbox",
           value: f.id,
           checked: index === 0,
-          onchange: () => {
-            if (!selectedFormats().length)
-              options.querySelector("input").checked = true;
+          onchange: (event) => {
+            if (!selectedFormats().length) {
+              const primary = options.querySelector("input");
+              primary.checked = true;
+              if (event.target === primary) return;
+            }
+            state.checkSeq++;
+            clearCopyIssues();
+            $("#check-summary").classList.add("hidden");
           },
         }),
         h("span", { class: `format-shape ${f.orientation}`, "aria-hidden": "true" }),
@@ -1392,7 +1401,7 @@ async function checkCopy(explicit = true) {
     showIssues(result, explicit);
     return result;
   } catch (e) {
-    if (explicit) showError($("#make-job"), e);
+    if (explicit && seq === state.checkSeq) showError($("#make-job"), e);
     return null;
   }
 }
