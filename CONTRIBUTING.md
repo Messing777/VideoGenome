@@ -21,10 +21,23 @@ Do not provide rights assertions, synthetic testimonials or real-person consent 
 
 Preserve compatibility with earlier blueprint versions or provide migration tooling. Add unit tests for validation and integration tests that produce an actual media artifact whenever possible. Adapter changes should show media hashes, source dependency behavior, fidelity limits, deterministic output constraints, failure modes and costs where applicable.
 
-Run:
+Use Python 3.10+ and FFmpeg 6.1+ with ffprobe and fontconfig. For media tests, CI installs the Inter and DejaVu fonts (`fonts-inter` and `fonts-dejavu-core` on Ubuntu).
+
+Run these commands from the repository root to install the test dependencies and check that Chromium can start.
 
 ~~~bash
 python -m pip install -r requirements-dev.txt
+python -m playwright install chromium-headless-shell
+python -m playwright screenshot --browser chromium about:blank browser-check.png
+~~~
+
+The first command installs Playwright's Python package. The second downloads the browser it launches. The last command saves a blank screenshot you can delete.
+
+If Playwright reports a missing executable, rerun the browser install command in the same Python environment as the tests. On Linux, use `python -m playwright install --with-deps chromium-headless-shell` to install system libraries too, as CI does.
+
+Once Chromium starts, run the validator and test suite.
+
+~~~bash
 python -m tools.validate
 python -m unittest discover -s tests -v
 ~~~
