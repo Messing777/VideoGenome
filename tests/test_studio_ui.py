@@ -326,6 +326,49 @@ class StudioBrowserTests(unittest.TestCase):
         self.page.locator("#make-job .notice.bad").wait_for()
         self.assertEqual(sent[0]["formats"], ["9x16", "1x1"])
 
+    def test_copy_check_is_invalidated_when_delivery_formats_change(self) -> None:
+        from playwright.sync_api import expect
+        self.page.get_by_role("button", name="Make your first video", exact=True).click()
+        self.page.locator("#template-select").select_option("social.quote-loop")
+        self.page.get_by_role("button", name="Try sample copy", exact=True).click()
+        requests = []
+        self.page.route("**/api/check", lambda route: requests.append(route))
+        check = self.page.get_by_role("button", name="Check my copy", exact=True)
+        summary = self.page.locator("#check-summary")
+        square = self.page.locator("#format-picker").get_by_text("1:1", exact=True)
+        success = {"ok": True, "issues": [], "verbatim_unverified": []}
+
+        with self.page.expect_request("**/api/check"):
+            check.click()
+        self.assertEqual(requests[0].request.post_data_json["formats"], ["9x16"])
+        requests[0].fulfill(json=success)
+        expect(summary).to_be_visible()
+
+        square.click()
+        expect(summary).to_be_hidden()
+
+        with self.page.expect_request("**/api/check"):
+            check.click()
+        self.assertEqual(requests[1].request.post_data_json["formats"], ["9x16", "1x1"])
+        square.click()
+        requests[1].fulfill(json=success)
+        expect(check).to_be_enabled()
+        expect(summary).to_be_hidden()
+
+        with self.page.expect_request("**/api/check"):
+            check.click()
+        square.click()
+        square.click()
+        requests[2].abort()
+        expect(check).to_be_enabled()
+        expect(self.page.locator("#make-job .notice.bad")).to_have_count(0)
+
+        with self.page.expect_request("**/api/check"):
+            check.click()
+        self.assertEqual(requests[3].request.post_data_json["formats"], ["9x16"])
+        requests[3].fulfill(json=success)
+        expect(summary).to_be_visible()
+
     def test_preset_picker_updates_visible_controls(self) -> None:
         self.page.locator('.tab[data-view="code"]').click()
         self.page.locator("#recipe-select").select_option("scene.kinetic-type")
