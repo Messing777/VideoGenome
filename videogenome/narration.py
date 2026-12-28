@@ -115,14 +115,21 @@ def split(recording: Path, job_path: Path, *, speaker: str, license: str, eviden
     inputs = job.setdefault("inputs", {})
     rows = []
     for index, ((name, frames), (a, b)) in enumerate(zip(slots, paragraphs), 1):
-        start = max(0.0, a - LEAD)
-        length = min(b + TAIL, start + frames / fps) - start
+        track_length = frames / fps
+        # Spend any spare time on padding only after the whole paragraph fits.
+        start = max(0.0, a - LEAD, b - track_length)
+        length = min(b + TAIL - start, track_length)
+        lead = min(FADE_IN, a - start)
+        tail = min(FADE_OUT, max(0.0, start + length - b))
+        filters = ["aresample=48000", f"volume={gain:.2f}dB"]
+        if lead >= 0.001:
+            filters.append(f"afade=t=in:d={lead:.3f}")
+        if tail >= 0.001:
+            filters.append(f"afade=t=out:st={length - tail:.3f}:d={tail:.3f}")
+        filters.extend(("apad", f"atrim=end_sample={round(track_length * 48000)}"))
         clip = out_dir / f"{name}.wav"
         _ffmpeg("-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", str(recording),
-                "-af", f"aresample=48000,volume={gain:.2f}dB,afade=t=in:d={FADE_IN},"
-                       f"afade=t=out:st={length - FADE_OUT:.3f}:d={FADE_OUT},"
-                       f"apad,atrim=end_sample={round(frames / fps * 48000)}",   # silence to the end of the track
-                "-ac", "2", "-c:a", "pcm_s24le", str(clip))
+                "-af", ",".join(filters), "-ac", "2", "-c:a", "pcm_s24le", str(clip))
         asset = f"{name}_recording"
         rights = {"cleared": True, "license": license, "evidence": evidence}
         if consent:
