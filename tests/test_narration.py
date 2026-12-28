@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from struct import unpack
 
 from videogenome.compiler import ProductionError, compile_job, find_template, read_json
 from videogenome.narration import split, voice_slots
@@ -56,6 +57,23 @@ class NarrationSplitTests(unittest.TestCase):
                 self.assertAlmostEqual(float(probe.stdout), frames / 30, delta=0.01)
         plan = compile_job(self.job, allow_pending=True)
         self.assertEqual(plan["output"]["height"], 1920)
+
+    def test_a_paragraph_that_nearly_fills_its_track_keeps_its_ending(self) -> None:
+        spans = [(1 + 6 * i, 4 + 6 * i) for i in range(len(self.slots))]
+        # The first track holds 4.9 s. Its paragraph leaves only 20 ms for padding.
+        spans[0] = (1, 5.88)
+        recording = reading(self.directory / "take.wav", spans, 6 * len(self.slots) + 2)
+        split(recording, self.job, **RIGHTS)
+
+        clip = self.directory / "narration" / "hook_voice.wav"
+
+        def peak_at(start: str) -> int:
+            result = subprocess.run(["ffmpeg", "-v", "error", "-ss", start, "-i", str(clip),
+                                     "-t", "0.01", "-ac", "1", "-f", "s16le", "-"],
+                                    capture_output=True, check=True)
+            return max(abs(sample) for sample in unpack(f"<{len(result.stdout) // 2}h", result.stdout))
+
+        self.assertGreater(peak_at("4.88"), 0.9 * peak_at("1.00"))
 
     def test_a_missing_pause_is_refused(self) -> None:
         recording = reading(self.directory / "take.wav", self.spans(len(self.slots) - 1), 5 * len(self.slots))
