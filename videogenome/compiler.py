@@ -342,6 +342,8 @@ def compile_job(job_path: Path, *, template_dirs: Iterable[Path] = (),
             f"Template version mismatch: job pins {job['template_version']}, "
             f"actual {source['version']}"
         )
+    if any("narration_timing" in scene for scene in source["scenes"]):
+        raise ProductionError("Narration-driven timing can be planned but is not yet supported for rendering")
     format_id = job_format(job, source, format)
     blueprint = apply_format(source, format_id)
 

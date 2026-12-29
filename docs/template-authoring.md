@@ -28,8 +28,18 @@ Avoid claiming that arbitrary AI video models can render text or exact product m
 
 ## Versioning policy
 
-- `schema_version` changes when the blueprint contract changes. Supported contracts: `0.1.0` to `0.6.0`. The optional audio/caption `timeline` requires `0.2.0`; title-card typography, kickers, transitions, programme fades, loudness targets, poster frames and machine-checked gates require `0.3.0` ([reference](motion-design-and-delivery.md)). Old templates continue to work unchanged.
+- `schema_version` changes when the blueprint contract changes. Supported contracts: `0.1.0` to `0.7.0`. The optional audio/caption `timeline` requires `0.2.0`; title-card typography, kickers, transitions, programme fades, loudness targets, poster frames and machine-checked gates require `0.3.0` ([reference](motion-design-and-delivery.md)). Old templates continue to work unchanged.
 - `version` is the template's own semantic version, independent from `schema_version`.
+
+Schema `0.7.0` adds the optional scene setting `narration_timing` for planning.
+For example, a revision of `educational.narrated-slides` could give `slide_1`
+the setting `{"track": "narration_1", "min_frames": 48, "max_frames": 192, "pause_frames": 6}`.
+The planner keeps the six-frame lead already authored for that track, rounds
+raw speech up to whole frames, and reserves at least six frames after speech.
+Use `videogenome.narration_timing.plan_narration_timing` with raw clips before
+fixed-slot padding to obtain a JSON-compatible plan. This contract does not
+apply the plan to renders or write it to render receipts yet. The existing
+narrated-slides sample remains pinned to its fixed timing.
 - Breaking changes require a new major schema version and migration tooling. Keep template IDs stable across non-breaking edits.
 - Structured audio tracks and caption cues are available in `0.2.0`; typography, transitions, mastering and technical gate checks in `0.3.0`. Safe text-slot binding and asset provenance are implemented by the compiler. Template inheritance, multilingual variants and machine-executable *aesthetic* QA remain planned.
 - Schema `0.4.0` adds producible inputs (`inputs.<name>.produce` with a capability, request template, voice/style roles and references) and the `model_3d` input type; see [plugins and pipelines](plugins-and-pipelines.md). Name capabilities, never vendors.

@@ -27,7 +27,8 @@
         "0.3.0",
         "0.4.0",
         "0.5.0",
-        "0.6.0"
+        "0.6.0",
+        "0.7.0"
       ]
     },
     "id": {
@@ -466,6 +467,18 @@
         "duration_frames": {
           "type": "integer",
           "minimum": 1
+        },
+        "narration_timing": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Schema 0.7.0: plan scene timing from generated narration. Adaptive rendering is not yet supported.",
+          "required": ["track", "min_frames", "max_frames", "pause_frames"],
+          "properties": {
+            "track": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+            "min_frames": {"type": "integer", "minimum": 1},
+            "max_frames": {"type": "integer", "minimum": 1},
+            "pause_frames": {"type": "integer", "minimum": 0}
+          }
         },
         "shots": {
           "type": "array",

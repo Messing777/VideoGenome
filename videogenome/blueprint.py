@@ -343,6 +343,8 @@ def validate_blueprint(data: object, schema: dict | None = None) -> list[str]:
     shot_ids: set[str] = set()
     gate_ids: set[str] = set()
     shots: list[dict] = []
+    tracks = {track["id"]: track for track in data.get("timeline", {}).get("audio_tracks", [])}
+    scene_start = 0
     for scene in data["scenes"]:
         scene_id = scene["id"]
         if scene_id in scene_ids:
@@ -354,6 +356,25 @@ def validate_blueprint(data: object, schema: dict | None = None) -> list[str]:
                 f"scene {scene_id}: shot durations sum to {frame_sum}, "
                 f"expected {scene['duration_frames']} frames"
             )
+        if timing := scene.get("narration_timing"):
+            where = f"scene {scene_id}: narration_timing"
+            track = tracks.get(timing["track"])
+            if _version(data) < (0, 7, 0):
+                errors.append(f"{where} requires schema_version 0.7.0")
+            if timing["min_frames"] > timing["max_frames"]:
+                errors.append(f"{where} min_frames must not exceed max_frames")
+            if track is None:
+                errors.append(f"{where} names an unknown audio track {timing['track']!r}")
+            else:
+                spec = data["inputs"].get(track["input_ref"], {})
+                if spec.get("produce", {}).get("capability") != "speech":
+                    errors.append(f"{where} must reference generated speech")
+                lead = track["start_frame"] - scene_start
+                if not 0 <= lead < scene["duration_frames"] or track.get("in_frame", 0):
+                    errors.append(f"{where} needs an untrimmed track starting within the scene")
+                elif lead + timing["pause_frames"] >= timing["max_frames"]:
+                    errors.append(f"{where} leaves no frames for speech")
+        scene_start += scene["duration_frames"]
         for shot in scene["shots"]:
             shots.append(shot)
             shot_id = shot["id"]
