@@ -45,6 +45,17 @@ class NarrationTimingTests(unittest.TestCase):
         with self.assertRaisesRegex(ProductionError, r"slide_1_voice.*by 1 frame"):
             self.plan(360001)
 
+    def test_exact_limit_with_nonterminating_decimal_duration(self):
+        # 181 frames at 24 fps end at 7.541666... seconds. ffprobe's
+        # six-decimal duration rounds up, but 362000 samples at 48 kHz
+        # fit exactly. One more sample really does require another frame.
+        self.scene["narration_timing"]["max_frames"] = 193
+        exact = self.plan(362000)["scenes"][1]
+        self.assertEqual(exact["speech_frames"], 181)
+        self.assertEqual(exact["duration_frames"], 193)
+        with self.assertRaisesRegex(ProductionError, r"slide_1_voice.*by 1 frame"):
+            self.plan(362001)
+
     def test_invalid_bounds_and_track_are_reported(self):
         self.scene["narration_timing"].update(min_frames=193, track="unknown")
         errors = validate_blueprint(self.blueprint)

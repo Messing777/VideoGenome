@@ -45,7 +45,8 @@ def _run(command: list[str], *, cwd: Path | None = None) -> str:
 def probe(path: Path, *, count_frames: bool = False) -> dict[str, Any]:
     completed = subprocess.run(
         ["ffprobe", "-v", "error", *(["-count_frames"] if count_frames else []), "-show_entries",
-         "format=duration:stream=index,codec_type,width,height,avg_frame_rate,duration,nb_read_frames",
+         "format=duration:stream=index,codec_type,width,height,avg_frame_rate,duration,nb_read_frames,"
+         "duration_ts,time_base",
          "-of", "json", str(path)],
         capture_output=True, text=True, check=False
     )
