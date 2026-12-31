@@ -14,11 +14,12 @@ import re
 import shutil
 import subprocess
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 from videogenome import __version__, qa
-from videogenome.compiler import ProductionError, confined_file, sha256_file
+from videogenome.compiler import ProductionError, confined_file, sha256_file, subject_box
 from videogenome.layout import CAP_HEIGHT, DESCENT, KICKER_GAP, bar_geometry, text_width_px
 from videogenome.plugins import Renderer
 
@@ -78,6 +79,34 @@ def _video_filter(width: int, height: int, fps: int, fit: str) -> str:
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
         )
     return spatial + f",setsar=1,fps={fps},format=yuv420p"
+
+
+def _subject_crop_axis(start: Fraction, size: Fraction, scaled: int, target: int) -> int:
+    """Closest integer crop start to the centred crop that contains the whole box."""
+    lower = max(0, math.ceil((start + size) * scaled - target))
+    upper = min(scaled - target, math.floor(start * scaled))
+    if lower > upper:
+        raise ProductionError("subject_track box does not fit the cover crop in this format")
+    return min(upper, max(lower, (scaled - target) // 2))
+
+
+def _subject_filter(path: Path, width: int, height: int, fps: int, track: dict) -> str:
+    x, y, box_width, box_height = subject_box(track)
+    scale = f"scale={width}:{height}:force_original_aspect_ratio=increase"
+    # Ask the same FFmpeg scale filter for the actual scaled size of the first
+    # displayed frame. This respects its aspect rounding and autorotation rather
+    # than guessing from the encoded dimensions reported by ffprobe.
+    info = _run(["ffmpeg", "-hide_banner", "-loglevel", "info", "-nostdin",
+                 "-i", str(path), "-map", "0:v:0", "-vf", scale + ",showinfo",
+                 "-frames:v", "1", "-an", "-f", "null", "-"])
+    size = re.search(r"Parsed_showinfo[^\n]*\bs:(\d+)x(\d+)\b", info)
+    if not size:
+        raise ProductionError("Cannot determine the displayed size for subject_track")
+    scaled_width, scaled_height = map(int, size.groups())
+    crop_x = _subject_crop_axis(x, box_width, scaled_width, width)
+    crop_y = _subject_crop_axis(y, box_height, scaled_height, height)
+    return (f"{scale},crop={width}:{height}:{crop_x}:{crop_y}:exact=1,"
+            f"setsar=1,fps={fps},format=yuv420p")
 
 
 def _motion_filter(width: int, height: int, fps: int, frames: int, fit: str, motion: dict) -> str:
@@ -361,7 +390,15 @@ def _render_segment(plan: dict, segment: dict, effect: dict, root: Path, destina
         else:
             raise ProductionError(f"No reference renderer for shot type {kind!r}")
         motion = segment.get("motion", {"type": "none"})
-        if kind == "still_image" and motion["type"] != "none":
+        if "subject_track" in segment:
+            if kind != "still_image" or segment["fit"] != "cover" or motion["type"] != "none":
+                raise ProductionError("subject_track requires a static still_image with cover")
+            try:
+                spatial = _subject_filter(path, w, h, fps, segment["subject_track"])
+            except ProductionError as exc:
+                raise ProductionError(f"Shot {segment.get('shot_id', '<unknown>')!r}: {exc}") from exc
+            graph = [f"[0:v:0]{spatial}[card]"]
+        elif kind == "still_image" and motion["type"] != "none":
             graph = [f"[0:v:0]{_motion_filter(w, h, fps, frames, segment['fit'], motion)}[card]"]
         else:
             graph = [f"[0:v:0]{_video_filter(w, h, fps, segment['fit'])}[card]"]
