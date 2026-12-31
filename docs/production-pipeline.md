@@ -73,6 +73,35 @@ The asset inventory must declare each ID, kind, job-relative path, origin descri
 
 For v0.1, still_image expects an image file, motion_graphics is programmatically produced, and footage/talking_head/screen_capture/generated_video/3d/animation/composite expect an already-rendered video file. The compiler never pretends to generate video with an AI prompt. Missing media fails preflight.
 
+#### Keep a still subject in a cover crop
+
+For a static `still_image` with `fit: "cover"`, a job can optionally declare one
+hand-authored subject box on the shot binding:
+
+~~~json
+{
+  "shot_assets": {
+    "product_still": {
+      "asset": "packshot_02",
+      "fit": "cover",
+      "subject_track": {"x": 0.05, "y": 0.4, "width": 0.1, "height": 0.2}
+    }
+  }
+}
+~~~
+
+Coordinates are fractions of the uncropped, display-oriented image (as decoded
+by FFmpeg), with the origin at the top left and y increasing downward. Width and
+height must be positive and the complete box must lie inside the image.
+For each delivery format, the FFmpeg renderer moves the centred cover crop
+only as far as necessary to contain the box. If no pixel-aligned crop can
+contain it, the render fails with a shot-specific error instead of clipping it.
+
+Omitting `subject_track` keeps the existing centred crop unchanged. This first
+slice supports one stationary box only: footage, authored still motion,
+nonzero trim, contain fit, time-varying tracks, overlays and detectors are not
+supported with a subject track. There is no new automatic subject detection.
+
 ### Your own narration
 
 A template's voice slots can take a person's reading instead of a speech

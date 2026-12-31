@@ -11,6 +11,7 @@ import math
 import re
 import textwrap
 import unicodedata
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -30,6 +31,20 @@ UNSAFE_TOKEN = re.compile(r"{{|}}")
 
 class ProductionError(ValueError):
     """A job cannot be compiled without violating its blueprint contract."""
+
+
+def subject_box(track: dict) -> tuple[Fraction, Fraction, Fraction, Fraction]:
+    """Use decimal coordinates, not binary float addition at crop boundaries."""
+    try:
+        values = [track[key] for key in ("x", "y", "width", "height")]
+        if any(type(value) not in (int, float) for value in values):
+            raise ValueError
+        x, y, width, height = (Fraction(str(value)) for value in values)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise ProductionError("subject_track must contain a finite normalized x, y, width and height") from None
+    if not (0 <= x < x + width <= 1 and 0 <= y < y + height <= 1):
+        raise ProductionError("subject_track box must have positive size and stay inside the image")
+    return x, y, width, height
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -430,6 +445,19 @@ def compile_job(job_path: Path, *, template_dirs: Iterable[Path] = (),
                 **({"motion": shot["motion"]} if "motion" in shot else {}),
                 **graphics,
             }
+            if binding and "subject_track" in binding:
+                if (kind != "still_image" or segment["fit"] != "cover"
+                        or segment.get("motion", {}).get("type", "none") != "none"
+                        or segment["in_seconds"] != 0):
+                    raise ProductionError(
+                        f"Shot {shot['id']!r}: subject_track requires a static still_image with cover, "
+                        "no authored motion and no trim"
+                    )
+                try:
+                    subject_box(binding["subject_track"])
+                except ProductionError as exc:
+                    raise ProductionError(f"Shot {shot['id']!r}: {exc}") from exc
+                segment["subject_track"] = binding["subject_track"]
             segments.append(segment)
             frame += duration
 
