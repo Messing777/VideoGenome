@@ -120,6 +120,25 @@ view first. Up to the twelve-tile limit, the sheet also shows individual stops,
 the first side of a comparison, the original claim or a list in progress.
 The tiles appear in playback order. Watch the video to judge the transitions.
 
+### Range capture (internal)
+
+The browser runtime now exposes a picture-only range primitive for the bundled
+directed-film recipe. `capture_directed_film_range(browser, spec, start, end)`
+yields the same JPEG encoder inputs as the corresponding inclusive-start,
+exclusive-end frames of a full-quality silent render. Pass the complete film
+spec, with its original duration, shot list, seed, dimensions and frame rate.
+Do not shorten the spec to the requested range: the clock, held drawings and
+neighbouring carry transitions depend on the original timeline.
+
+On a fresh page, the runtime initializes the virtual clock at zero before
+jumping to the first requested frame. This is specific to the time-indexed
+directed-film recipe; an arbitrary clock-mode page can require all previous
+animation callbacks. Encode joined frames in one pass, not separate H.264
+segments, to preserve the full render's decoded pixels.
+
+This is not a cache or a new CLI switch. Shot fingerprints, invalidation, audio,
+draft rendering, Studio integration and measured speedups are follow-up work.
+
 ## Arcs
 
 `arcs/<id>.json` gives typed beats with a job and a share of the time, what the

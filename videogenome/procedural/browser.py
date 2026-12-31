@@ -23,8 +23,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -267,6 +269,60 @@ def _launch(playwright):
                                             "--autoplay-policy=no-user-gesture-required"])
 
 
+def _screenshot_frame(page, spec: dict) -> bytes:
+    # JPEG q100 capture is ~5x faster than PNG and visually lossless before H.264.
+    return page.screenshot(type="jpeg", quality=100, animations="allow",
+                           clip={"x": 0, "y": 0, "width": spec["width"], "height": spec["height"]})
+
+
+def capture_directed_film_range(browser, spec: dict, start: int, end: int) -> Iterator[bytes]:
+    """Capture [start, end) of the bundled directed-film recipe at full quality.
+
+    The input is the complete browser spec, including the original duration,
+    shots, dimensions, fps and seed. The yielded JPEGs are the same inputs to
+    the encoder as a full render; callers must encode a joined sequence once.
+    Only this recipe is supported: it draws from absolute time, whereas general
+    clock-driven pages can depend on every prior animation callback.
+    """
+    from videogenome.resources import DATA_ROOT
+
+    if (spec.get("mode") != "clock" or spec.get("media") != "video"
+            or spec.get("audio") or spec.get("frame_step", 1) != 1 or spec.get("click")):
+        raise ValueError("directed-film range capture requires full-quality silent clock video")
+    fps, duration = spec["fps"], spec["duration_seconds"]
+    if not (math.isfinite(fps) and math.isfinite(duration) and fps > 0 and duration > 0):
+        raise ValueError("directed-film range requires positive finite fps and duration")
+    frames = max(1, round(duration * fps))
+    if (type(start) is not int or type(end) is not int
+            or not 0 <= start < end <= frames):
+        raise ValueError(f"invalid directed-film range [{start}, {end}) for {frames} frames")
+
+    root = (DATA_ROOT / "recipes").resolve()
+    entry = root / "scene/directed-film/index.html"
+    libraries = {name: root / "_lib" / name for name in ("vg-scene", "vg-film")}
+    context, page, errors = _open_page(browser, spec, entry, root, [entry.parent], libraries)
+    try:
+        if errors:
+            raise RuntimeError(f"page setup failed: {errors[0]}")
+        # vg.loop defines its origin from the first callback. Initialize it at
+        # frame 0 even if we will not capture that frame. Held drawings are
+        # quantized from shot-local time, not from the number of previous ticks.
+        if start:
+            page.evaluate("() => window.__vgAdvance(0)")
+            if errors:
+                raise RuntimeError(f"page raised in the browser: {errors[0]}")
+        for frame in range(start, end):
+            page.evaluate("ms => window.__vgAdvance(ms)", 1000 * frame / fps)
+            if errors:
+                raise RuntimeError(f"page raised in the browser: {errors[0]}")
+            picture = _screenshot_frame(page, spec)
+            if errors:
+                raise RuntimeError(f"page raised in the browser: {errors[0]}")
+            yield picture
+    finally:
+        context.close()
+
+
 def check(batch: Path, out: Path, samples: int = 12) -> None:
     """Load each page and step it through its duration without capturing frames.
 
@@ -332,7 +388,7 @@ def main() -> None:
                         help="Serve a shared library at /_lib/NAME/ (repeatable)")
     args = parser.parse_args()
     spec = json.loads(args.spec.read_text(encoding="utf-8"))
-    width, height, fps = spec["width"], spec["height"], spec["fps"]
+    fps = spec["fps"]
     frames = 1 if spec["media"] == "image" else max(1, round(spec["duration_seconds"] * fps))
     # A draft captures every Nth frame and holds it, so length and timing stay exact.
     step = spec.get("frame_step", 1) if spec["media"] == "video" else 1
@@ -390,9 +446,7 @@ def main() -> None:
                     page.evaluate(advance, ms)
                 else:
                     page.evaluate("([f, t]) => window.vgRender(f, t)", [frame, ms / 1000])
-                # JPEG q100 capture is ~5x faster than PNG and visually lossless before H.264.
-                encoder.stdin.write(page.screenshot(type="jpeg", quality=100, animations="allow",
-                                                    clip={"x": 0, "y": 0, "width": width, "height": height}))
+                encoder.stdin.write(_screenshot_frame(page, spec))
                 if errors:
                     break
             if record_audio and not errors:
